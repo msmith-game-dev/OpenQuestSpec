@@ -1,0 +1,78 @@
+{{> header}}
+namespace {{namespace}}
+{
+    /// <summary>
+{{#each quest.summaryLines}}
+    ///{{{this}}}
+{{/each}}
+    /// </summary>
+    public static class {{quest.className}}
+    {
+        /// <summary>The quest id, as a typed constant: a renamed quest is a compile error, not a silent miss.</summary>
+        public const string Id = {{{quest.idLiteral}}};
+{{#each quest.objectives}}
+
+        /// <summary>
+{{#each summaryLines}}
+        ///{{{this}}}
+{{/each}}
+        /// </summary>
+        public const string {{constName}} = {{{idLiteral}}};
+{{/each}}
+
+        /// <summary>This quest as authored.</summary>
+        public static readonly QuestData Data = new QuestData(
+            Id,
+            {{{quest.titleLiteral}}},
+            {{{quest.descriptionLiteral}}},
+            new ObjectiveData[]
+            {
+{{#each quest.objectives}}
+                new ObjectiveData(
+                    {{constName}},
+                    {{{typeLiteral}}},
+                    {{{titleLiteral}}},
+                    {{{descriptionLiteral}}},
+                    new string[] { {{~#each requires}} {{this}},{{/each}} },
+                    new QuestParam[]
+                    {
+{{#each params}}
+                        {{> param}}
+{{/each}}
+                    },
+                    new QuestExtension[]
+                    {
+{{#each extensions}}
+                        {{> extension}}
+{{/each}}
+                    }),
+{{/each}}
+            },
+            new RewardData[]
+            {
+{{#each quest.rewards}}
+                new RewardData(
+                    {{{typeLiteral}}},
+                    {{{descriptionLiteral}}},
+                    new QuestParam[]
+                    {
+{{#each params}}
+                        {{> param}}
+{{/each}}
+                    },
+                    new QuestExtension[]
+                    {
+{{#each extensions}}
+                        {{> extension}}
+{{/each}}
+                    }),
+{{/each}}
+            },
+            new QuestExtension[]
+            {
+{{#each quest.extensions}}
+                {{> extension}}
+{{/each}}
+            });
+    }
+}

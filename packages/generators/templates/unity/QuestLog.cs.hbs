@@ -1,0 +1,323 @@
+{{> header}}
+using System;
+using System.Collections.Generic;
+using System.Collections.ObjectModel;
+
+namespace {{namespace}}
+{
+    /// <summary>What <see cref="QuestLog.StartQuest"/> did.</summary>
+    public enum StartQuestResult
+    {
+        Started = 0,
+        UnknownQuest = 1,
+        /// <summary>The quest was already active or completed. Nothing changed.</summary>
+        AlreadyStarted = 2,
+    }
+
+    /// <summary>What <see cref="QuestLog.CompleteObjective"/> did.</summary>
+    public enum CompleteObjectiveResult
+    {
+        /// <summary>The objective completed; the quest is still active.</summary>
+        Completed = 0,
+        /// <summary>The objective completed, and with it the whole quest.</summary>
+        QuestCompleted = 1,
+        UnknownQuest = 2,
+        UnknownObjective = 3,
+        /// <summary>The quest has not been started, or is already completed. Nothing changed.</summary>
+        QuestNotActive = 4,
+        /// <summary>An objective this one requires is not complete yet. Nothing changed.</summary>
+        ObjectiveLocked = 5,
+        /// <summary>Nothing changed.</summary>
+        AlreadyCompleted = 6,
+    }
+
+    /// <summary>What <see cref="QuestLog.Restore"/> did.</summary>
+    public enum RestoreResult
+    {
+        Restored = 0,
+        /// <summary>The snapshot was written in a save format this code does not read. Nothing changed.</summary>
+        UnsupportedFormat = 1,
+        /// <summary>The snapshot was null. Nothing changed.</summary>
+        Missing = 2,
+    }
+
+    /// <summary>
+    /// The quest state machine: which quests are started and which objectives are complete.
+    ///
+    /// Rules, the same for every generated project:
+    /// <list type="bullet">
+    /// <item>A quest starts only when the host calls <see cref="StartQuest"/>.</item>
+    /// <item>An objective is available when its quest is active and every objective it requires is complete.</item>
+    /// <item>Only an available objective can complete. Completing anything else changes nothing and says why.</item>
+    /// <item>A quest completes when every one of its objectives is complete.</item>
+    /// </list>
+    ///
+    /// State advances only when the host calls in: nothing here subscribes to a frame loop, reads a clock
+    /// or draws a random number. Evaluation allocates nothing. Events fire after the state they report has
+    /// changed, so a handler may call back into the log; each change is reported exactly once.
+    ///
+    /// Not thread-safe, and not networked: replicating quest state is the host's decision.
+    /// </summary>
+    public sealed class QuestLog
+    {
+        private readonly QuestData[] _quests;
+        private readonly Dictionary<string, int> _questIndex;
+        private readonly QuestStatus[] _questStatus;
+        private readonly ObjectiveStatus[][] _objectiveStatus;
+        private readonly int[] _completedCount;
+
+        /// <summary>Raised after a quest changes status.</summary>
+        public event Action<QuestData, QuestStatus> QuestStatusChanged;
+
+        /// <summary>Raised after an objective changes status.</summary>
+        public event Action<QuestData, ObjectiveData, ObjectiveStatus> ObjectiveStatusChanged;
+
+        /// <summary>A log over every quest in <see cref="QuestCatalog.All"/>, none of them started.</summary>
+        public QuestLog() : this(QuestCatalog.All)
+        {
+        }
+
+        /// <summary>A log over the given quests, none of them started.</summary>
+        public QuestLog(IReadOnlyList<QuestData> quests)
+        {
+            if (quests == null) throw new ArgumentNullException(nameof(quests));
+
+            _quests = new QuestData[quests.Count];
+            _questIndex = new Dictionary<string, int>(quests.Count, StringComparer.Ordinal);
+            _questStatus = new QuestStatus[quests.Count];
+            _objectiveStatus = new ObjectiveStatus[quests.Count][];
+            _completedCount = new int[quests.Count];
+
+            for (var i = 0; i < quests.Count; i++)
+            {
+                var quest = quests[i];
+                if (quest == null) throw new ArgumentException("Quest list contains null", nameof(quests));
+                if (_questIndex.ContainsKey(quest.Id)) throw new ArgumentException("Quest '" + quest.Id + "' appears twice", nameof(quests));
+
+                _quests[i] = quest;
+                _questIndex.Add(quest.Id, i);
+                _objectiveStatus[i] = new ObjectiveStatus[quest.ObjectivesArray.Length];
+            }
+
+            Quests = new ReadOnlyCollection<QuestData>(_quests);
+        }
+
+        /// <summary>Every quest this log tracks, in the order it was given.</summary>
+        public IReadOnlyList<QuestData> Quests { get; }
+
+        public bool HasQuest(string questId)
+        {
+            return questId != null && _questIndex.ContainsKey(questId);
+        }
+
+        /// <summary>The quest with this id, or null.</summary>
+        public QuestData FindQuest(string questId)
+        {
+            return questId != null && _questIndex.TryGetValue(questId, out var index) ? _quests[index] : null;
+        }
+
+        /// <exception cref="KeyNotFoundException">No quest has this id.</exception>
+        public QuestStatus GetQuestStatus(string questId)
+        {
+            return _questStatus[RequireQuest(questId)];
+        }
+
+        /// <exception cref="KeyNotFoundException">No quest or objective has this id.</exception>
+        public ObjectiveStatus GetObjectiveStatus(string questId, string objectiveId)
+        {
+            var q = RequireQuest(questId);
+            var o = _quests[q].IndexOfObjective(objectiveId);
+            if (o < 0) throw new KeyNotFoundException("Quest '" + questId + "' has no objective '" + objectiveId + "'");
+            return _objectiveStatus[q][o];
+        }
+
+        public bool IsQuestCompleted(string questId)
+        {
+            return GetQuestStatus(questId) == QuestStatus.Completed;
+        }
+
+        public bool IsObjectiveCompleted(string questId, string objectiveId)
+        {
+            return GetObjectiveStatus(questId, objectiveId) == ObjectiveStatus.Completed;
+        }
+
+        /// <summary>Starts a quest: it becomes active, and every objective that requires nothing becomes available.</summary>
+        public StartQuestResult StartQuest(string questId)
+        {
+            if (questId == null || !_questIndex.TryGetValue(questId, out var q)) return StartQuestResult.UnknownQuest;
+            if (_questStatus[q] != QuestStatus.NotStarted) return StartQuestResult.AlreadyStarted;
+
+            SetQuestStatus(q, QuestStatus.Active);
+            UnlockAvailableObjectives(q);
+            CompleteQuestIfDone(q);
+            return StartQuestResult.Started;
+        }
+
+        /// <summary>
+        /// Completes an available objective, makes available every objective that was waiting only on it,
+        /// and completes the quest if nothing is left.
+        /// </summary>
+        public CompleteObjectiveResult CompleteObjective(string questId, string objectiveId)
+        {
+            if (questId == null || !_questIndex.TryGetValue(questId, out var q)) return CompleteObjectiveResult.UnknownQuest;
+
+            var o = objectiveId == null ? -1 : _quests[q].IndexOfObjective(objectiveId);
+            if (o < 0) return CompleteObjectiveResult.UnknownObjective;
+
+            switch (_objectiveStatus[q][o])
+            {
+                case ObjectiveStatus.Completed:
+                    return CompleteObjectiveResult.AlreadyCompleted;
+                case ObjectiveStatus.Locked:
+                    return _questStatus[q] == QuestStatus.Active
+                        ? CompleteObjectiveResult.ObjectiveLocked
+                        : CompleteObjectiveResult.QuestNotActive;
+            }
+
+            _completedCount[q]++;
+            SetObjectiveStatus(q, o, ObjectiveStatus.Completed);
+            UnlockAvailableObjectives(q);
+            return CompleteQuestIfDone(q) || _questStatus[q] == QuestStatus.Completed
+                ? CompleteObjectiveResult.QuestCompleted
+                : CompleteObjectiveResult.Completed;
+        }
+
+        /// <summary>Forgets all progress, as for a new game. Raises no events.</summary>
+        public void Reset()
+        {
+            for (var q = 0; q < _quests.Length; q++)
+            {
+                _questStatus[q] = QuestStatus.NotStarted;
+                _completedCount[q] = 0;
+                Array.Clear(_objectiveStatus[q], 0, _objectiveStatus[q].Length);
+            }
+        }
+
+        /// <summary>
+        /// A snapshot of progress: which quests are started and which objectives are complete.
+        /// Statuses are not saved; they are derived again on <see cref="Restore"/>.
+        /// </summary>
+        public QuestSaveData Capture()
+        {
+            var entries = new List<QuestSaveEntry>();
+            for (var q = 0; q < _quests.Length; q++)
+            {
+                if (_questStatus[q] == QuestStatus.NotStarted) continue;
+
+                var completed = new List<string>();
+                var objectives = _quests[q].ObjectivesArray;
+                for (var o = 0; o < objectives.Length; o++)
+                {
+                    if (_objectiveStatus[q][o] == ObjectiveStatus.Completed) completed.Add(objectives[o].Id);
+                }
+
+                entries.Add(new QuestSaveEntry { id = _quests[q].Id, completedObjectives = completed.ToArray() });
+            }
+
+            entries.Sort((left, right) => string.CompareOrdinal(left.id, right.id));
+            return new QuestSaveData { format = QuestSaveData.CurrentFormat, quests = entries.ToArray() };
+        }
+
+        /// <summary>
+        /// Replaces all progress with a snapshot. Raises no events: refresh anything that displays quests
+        /// afterwards.
+        ///
+        /// Content may have changed since the save was written. A saved quest or objective that no longer
+        /// exists is ignored; a new objective starts locked or available according to its requires; a
+        /// completed quest that gained an objective is active again. Completed objectives stay completed
+        /// even if what they require changed.
+        /// </summary>
+        public RestoreResult Restore(QuestSaveData data)
+        {
+            if (data == null) return RestoreResult.Missing;
+            if (data.format != QuestSaveData.CurrentFormat) return RestoreResult.UnsupportedFormat;
+
+            Reset();
+            if (data.quests == null) return RestoreResult.Restored;
+
+            foreach (var entry in data.quests)
+            {
+                if (entry == null || entry.id == null || !_questIndex.TryGetValue(entry.id, out var q)) continue;
+                if (_questStatus[q] != QuestStatus.NotStarted) continue;
+
+                _questStatus[q] = QuestStatus.Active;
+                if (entry.completedObjectives != null)
+                {
+                    foreach (var objectiveId in entry.completedObjectives)
+                    {
+                        var o = objectiveId == null ? -1 : _quests[q].IndexOfObjective(objectiveId);
+                        if (o < 0 || _objectiveStatus[q][o] == ObjectiveStatus.Completed) continue;
+                        _objectiveStatus[q][o] = ObjectiveStatus.Completed;
+                        _completedCount[q]++;
+                    }
+                }
+
+                var objectives = _quests[q].ObjectivesArray;
+                for (var o = 0; o < objectives.Length; o++)
+                {
+                    if (_objectiveStatus[q][o] == ObjectiveStatus.Locked && RequirementsMet(q, o))
+                    {
+                        _objectiveStatus[q][o] = ObjectiveStatus.Available;
+                    }
+                }
+
+                if (_completedCount[q] == objectives.Length) _questStatus[q] = QuestStatus.Completed;
+            }
+
+            return RestoreResult.Restored;
+        }
+
+        private int RequireQuest(string questId)
+        {
+            if (questId == null || !_questIndex.TryGetValue(questId, out var index))
+            {
+                throw new KeyNotFoundException("No quest '" + questId + "'");
+            }
+            return index;
+        }
+
+        private bool RequirementsMet(int q, int o)
+        {
+            var requires = _quests[q].ObjectivesArray[o].RequiresIndices;
+            for (var r = 0; r < requires.Length; r++)
+            {
+                if (_objectiveStatus[q][requires[r]] != ObjectiveStatus.Completed) return false;
+            }
+            return true;
+        }
+
+        // Re-reads state on every iteration rather than caching it: an event handler may have called back
+        // into the log and changed it. Objectives are visited in id order, so events are deterministic.
+        private void UnlockAvailableObjectives(int q)
+        {
+            var objectives = _quests[q].ObjectivesArray;
+            for (var o = 0; o < objectives.Length; o++)
+            {
+                if (_questStatus[q] != QuestStatus.Active) return;
+                if (_objectiveStatus[q][o] == ObjectiveStatus.Locked && RequirementsMet(q, o))
+                {
+                    SetObjectiveStatus(q, o, ObjectiveStatus.Available);
+                }
+            }
+        }
+
+        private bool CompleteQuestIfDone(int q)
+        {
+            if (_questStatus[q] != QuestStatus.Active || _completedCount[q] != _quests[q].ObjectivesArray.Length) return false;
+            SetQuestStatus(q, QuestStatus.Completed);
+            return true;
+        }
+
+        private void SetQuestStatus(int q, QuestStatus status)
+        {
+            _questStatus[q] = status;
+            QuestStatusChanged?.Invoke(_quests[q], status);
+        }
+
+        private void SetObjectiveStatus(int q, int o, ObjectiveStatus status)
+        {
+            _objectiveStatus[q][o] = status;
+            ObjectiveStatusChanged?.Invoke(_quests[q], _quests[q].ObjectivesArray[o], status);
+        }
+    }
+}

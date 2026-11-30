@@ -20,8 +20,8 @@ the local environment is behind it.
 
 ## What this repository is
 
-**OpenQuestSpec** — a format for describing game quests, and the toolchain that validates and (in
-future) generates code from them. The model is OpenAPI: a versioned format whose normative artifact
+**OpenQuestSpec** — a format for describing game quests, and the toolchain that validates and
+generates code from them. The model is OpenAPI: a versioned format whose normative artifact
 is a JSON Schema anyone can validate against without installing anything from here.
 
 It is **two products in one repository**, and most rules follow from keeping them apart:
@@ -60,7 +60,8 @@ packages/
   core/      Parse -> validate -> normalize. PURE, and enforced
   cli/       argv, files, terminal output, exit codes. The only package
              permitted fs, process and console
-  generators/  NOT BUILT
+  generators/  QuestDocument -> engine code. templates/<engine>/*.hbs + a typed
+             view model in src/<engine>/. Returns files, writes none. Unity only
 scripts/     Repo tooling. Contains no validation logic of its own
 examples/    Complete, valid documents used in docs and as fixtures
 docs/adr/    15 records. Fourteen accepted, one rejected. All binding
@@ -106,6 +107,12 @@ fields are *rejected*, never ignored, because silently dropping a typo turns it 
 - **`core` never emits a `warning`.** Every diagnostic is `severity: 'error'`, so
   `ARCHITECTURE.md`'s "exit 0, warnings may have been printed" describes a state that cannot
   currently occur. Do not invent warnings to make it reachable.
+- **Generated output is committed and diffed.** A template change fails the golden tests until you run
+  `OPENQUEST_UPDATE_GOLDEN=1 pnpm test` and commit the regenerated files with it. Review that diff —
+  it is the emitted state machine changing.
+- **Golden files prove output did not change, not that it works.** Only
+  `OPENQUEST_DOTNET=<dotnet> pnpm test` compiles emitted C# and runs `packages/generators/test/dotnet/Harness.cs`;
+  it is skipped otherwise. Run it after touching a Unity template.
 - **Algorithms in `core` are bounded by heap, not call stack.** A recursive traversal threw on a
   valid ten-thousand-objective document, and the threshold varied by machine.
 

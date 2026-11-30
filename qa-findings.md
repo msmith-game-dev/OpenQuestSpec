@@ -52,3 +52,28 @@ could not express a distinction it needed. The common thread is not carelessness
 implementation — every acceptance criterion passed each time. It is that **the criteria describe the
 happy path and the defects live outside it.** Three passes is a denominator; `qa-retro` has something
 to work with now.
+
+## @openquest/generators — the Unity target — 2026-11-30
+
+Self-QA by the implementing session, not an independent pass. Recorded because the shape matches the
+pattern above, not because it was severe.
+
+- `test-passed-for-wrong-reason` — **the significant one, and the second of its kind.** The dotnet
+  harness that runs the emitted state machine passed against a deliberately broken version that
+  treated an *available* requirement as a *completed* one. The only dependent objective it checked,
+  `defeat-leader`, sorts before its requirement `reach-camp`, so it was evaluated while `reach-camp`
+  was still locked and the bug could not show. `recover-ledger` sorts after `reach-camp` and exposes it
+  at once. Same shape as core's recursive-DFS finding: a correct-looking test whose input ordering made
+  the defect unreachable. Caught by mutating the template on purpose, not by reading the test.
+- `mutation-checked` — after the fix, five mutations of the emitted `QuestLog` were tried (available
+  treated as done; quest completing one objective early; completion count not incremented; unlock
+  ignoring quest status; restore leaving a quest unstarted). All five fail the suite. The fourth fails
+  only because the mutated code no longer compiles warning-free — that guard is practically
+  unreachable and is the weakest-covered line in the emitted runtime.
+- `golden-is-not-behaviour` — golden files caught every mutation too, but only as "the text changed".
+  Regenerating goldens after a bad template edit makes them pass. The behaviour harness is the check
+  that survives `OPENQUEST_UPDATE_GOLDEN=1`, and it is opt-in (`OPENQUEST_DOTNET`) and not in CI yet.
+
+**Pattern, now four passes.** The criteria-describe-the-happy-path observation holds again, and the
+ordering-hides-the-bug shape has now appeared twice. A generic test rule is emerging: **when a test
+exercises a dependency graph, cover both directions of id order.** Candidate for `qa-retro`.

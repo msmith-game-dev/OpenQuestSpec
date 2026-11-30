@@ -1,0 +1,220 @@
+{{> header}}
+using System;
+using System.Collections.Generic;
+using System.Collections.ObjectModel;
+
+namespace {{namespace}}
+{
+    /// <summary>Where a quest is in its lifecycle.</summary>
+    public enum QuestStatus
+    {
+        /// <summary>The host has not started the quest.</summary>
+        NotStarted = 0,
+        /// <summary>Started, with at least one objective not yet complete.</summary>
+        Active = 1,
+        /// <summary>Every objective is complete.</summary>
+        Completed = 2,
+    }
+
+    /// <summary>Where an objective is, within its quest.</summary>
+    public enum ObjectiveStatus
+    {
+        /// <summary>The quest is not active, or an objective this one requires is not complete.</summary>
+        Locked = 0,
+        /// <summary>The quest is active and every objective this one requires is complete.</summary>
+        Available = 1,
+        /// <summary>Done. Completion is never undone, except by restoring a save.</summary>
+        Completed = 2,
+    }
+
+    /// <summary>The JSON kind a <see cref="QuestParam"/> held in the quest document.</summary>
+    public enum QuestParamKind
+    {
+        String = 0,
+        Number = 1,
+        Boolean = 2,
+        Null = 3,
+        /// <summary>An object or array, carried as canonical JSON text in <see cref="QuestParam.StringValue"/>.</summary>
+        Json = 4,
+    }
+
+    /// <summary>
+    /// One entry of an objective's or reward's <c>params</c>. The specification defines no type
+    /// vocabulary yet, so params reach the game as data: interpreting them is the host's job.
+    /// </summary>
+    public sealed class QuestParam
+    {
+        public readonly string Key;
+        public readonly QuestParamKind Kind;
+        /// <summary>The value for <see cref="QuestParamKind.String"/>, canonical JSON for <see cref="QuestParamKind.Json"/>, otherwise null.</summary>
+        public readonly string StringValue;
+        /// <summary>The value for <see cref="QuestParamKind.Number"/>, otherwise 0.</summary>
+        public readonly double NumberValue;
+        /// <summary>The value for <see cref="QuestParamKind.Boolean"/>, otherwise false.</summary>
+        public readonly bool BooleanValue;
+
+        public QuestParam(string key, QuestParamKind kind, string stringValue, double numberValue, bool booleanValue)
+        {
+            Key = key;
+            Kind = kind;
+            StringValue = stringValue;
+            NumberValue = numberValue;
+            BooleanValue = booleanValue;
+        }
+
+        internal static QuestParam Find(QuestParam[] parameters, string key)
+        {
+            for (var i = 0; i < parameters.Length; i++)
+            {
+                if (parameters[i].Key == key) return parameters[i];
+            }
+            return null;
+        }
+    }
+
+    /// <summary>
+    /// A vendor <c>x-</c> extension, carried as canonical JSON text. Never interpreted by generated
+    /// code (ADR-0010): it is here so the host's own code can read it.
+    /// </summary>
+    public sealed class QuestExtension
+    {
+        public readonly string Key;
+        public readonly string Json;
+
+        public QuestExtension(string key, string json)
+        {
+            Key = key;
+            Json = json;
+        }
+    }
+
+    /// <summary>One objective of a quest, as authored.</summary>
+    public sealed class ObjectiveData
+    {
+        public readonly string Id;
+        public readonly string Type;
+        /// <summary>Null when the document gives none.</summary>
+        public readonly string Title;
+        /// <summary>Null when the document gives none.</summary>
+        public readonly string Description;
+        /// <summary>Ids of the objectives in the same quest that must complete first, sorted.</summary>
+        public readonly IReadOnlyList<string> Requires;
+        /// <summary>Sorted by key.</summary>
+        public readonly IReadOnlyList<QuestParam> Params;
+        /// <summary>Sorted by key.</summary>
+        public readonly IReadOnlyList<QuestExtension> Extensions;
+
+        internal readonly string[] RequiresIds;
+        internal readonly QuestParam[] ParamsArray;
+        internal int[] RequiresIndices;
+
+        public ObjectiveData(string id, string type, string title, string description, string[] requires, QuestParam[] parameters, QuestExtension[] extensions)
+        {
+            Id = id;
+            Type = type;
+            Title = title;
+            Description = description;
+            RequiresIds = requires;
+            ParamsArray = parameters;
+            Requires = new ReadOnlyCollection<string>(requires);
+            Params = new ReadOnlyCollection<QuestParam>(parameters);
+            Extensions = new ReadOnlyCollection<QuestExtension>(extensions);
+        }
+
+        /// <summary>The param named <paramref name="key"/>, or null.</summary>
+        public QuestParam FindParam(string key)
+        {
+            return QuestParam.Find(ParamsArray, key);
+        }
+    }
+
+    /// <summary>A reward, as authored. Granting it is the host's job: generated code never does.</summary>
+    public sealed class RewardData
+    {
+        public readonly string Type;
+        /// <summary>Null when the document gives none.</summary>
+        public readonly string Description;
+        /// <summary>Sorted by key.</summary>
+        public readonly IReadOnlyList<QuestParam> Params;
+        /// <summary>Sorted by key.</summary>
+        public readonly IReadOnlyList<QuestExtension> Extensions;
+
+        private readonly QuestParam[] _params;
+
+        public RewardData(string type, string description, QuestParam[] parameters, QuestExtension[] extensions)
+        {
+            Type = type;
+            Description = description;
+            _params = parameters;
+            Params = new ReadOnlyCollection<QuestParam>(parameters);
+            Extensions = new ReadOnlyCollection<QuestExtension>(extensions);
+        }
+
+        /// <summary>The param named <paramref name="key"/>, or null.</summary>
+        public QuestParam FindParam(string key)
+        {
+            return QuestParam.Find(_params, key);
+        }
+    }
+
+    /// <summary>A quest, as authored. Immutable; progress lives in <see cref="QuestLog"/>.</summary>
+    public sealed class QuestData
+    {
+        public readonly string Id;
+        public readonly string Title;
+        /// <summary>Null when the document gives none.</summary>
+        public readonly string Description;
+        /// <summary>Sorted by id.</summary>
+        public readonly IReadOnlyList<ObjectiveData> Objectives;
+        /// <summary>In authored order.</summary>
+        public readonly IReadOnlyList<RewardData> Rewards;
+        /// <summary>Sorted by key.</summary>
+        public readonly IReadOnlyList<QuestExtension> Extensions;
+
+        internal readonly ObjectiveData[] ObjectivesArray;
+
+        public QuestData(string id, string title, string description, ObjectiveData[] objectives, RewardData[] rewards, QuestExtension[] extensions)
+        {
+            Id = id;
+            Title = title;
+            Description = description;
+            ObjectivesArray = objectives;
+            Objectives = new ReadOnlyCollection<ObjectiveData>(objectives);
+            Rewards = new ReadOnlyCollection<RewardData>(rewards);
+            Extensions = new ReadOnlyCollection<QuestExtension>(extensions);
+
+            // Resolve requires to indices once, so evaluation never looks an id up.
+            for (var i = 0; i < objectives.Length; i++)
+            {
+                var requires = objectives[i].RequiresIds;
+                var indices = new int[requires.Length];
+                for (var r = 0; r < requires.Length; r++)
+                {
+                    indices[r] = IndexOfObjective(requires[r]);
+                    if (indices[r] < 0)
+                    {
+                        throw new ArgumentException("Objective '" + objectives[i].Id + "' of quest '" + id + "' requires unknown objective '" + requires[r] + "'");
+                    }
+                }
+                objectives[i].RequiresIndices = indices;
+            }
+        }
+
+        /// <summary>The index of the objective with this id in <see cref="Objectives"/>, or -1.</summary>
+        public int IndexOfObjective(string objectiveId)
+        {
+            for (var i = 0; i < ObjectivesArray.Length; i++)
+            {
+                if (ObjectivesArray[i].Id == objectiveId) return i;
+            }
+            return -1;
+        }
+
+        /// <summary>The objective with this id, or null.</summary>
+        public ObjectiveData FindObjective(string objectiveId)
+        {
+            var index = IndexOfObjective(objectiveId);
+            return index < 0 ? null : ObjectivesArray[index];
+        }
+    }
+}

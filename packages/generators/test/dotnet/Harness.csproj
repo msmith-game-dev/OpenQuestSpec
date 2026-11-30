@@ -1,0 +1,24 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <!--
+    Compiles emitted Unity C# together with Harness.cs and runs it.
+    LangVersion 9 is the language level of the oldest Unity the target supports (2021.2);
+    a construct newer than that fails here exactly as it would in that editor.
+    Warnings are errors: Unity prints them to every developer's console.
+    Driven by src/unity/dotnet.test.ts, which passes the emitted folder as GeneratedDir.
+  -->
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <TargetFramework>net$(BundledNETCoreAppTargetFrameworkVersion)</TargetFramework>
+    <LangVersion>9.0</LangVersion>
+    <Nullable>disable</Nullable>
+    <ImplicitUsings>disable</ImplicitUsings>
+    <TreatWarningsAsErrors>true</TreatWarningsAsErrors>
+    <EnableDefaultCompileItems>false</EnableDefaultCompileItems>
+    <GenerateDocumentationFile>true</GenerateDocumentationFile>
+    <NoWarn>CS1591</NoWarn>
+  </PropertyGroup>
+  <ItemGroup>
+    <Compile Include="Harness.cs" Condition="'$(IncludeHarness)' != 'false'" />
+    <Compile Include="$(GeneratedDir)/**/*.cs" />
+  </ItemGroup>
+</Project>

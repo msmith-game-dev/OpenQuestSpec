@@ -7,9 +7,12 @@
  * output goes to, and which exit code the caller gets.
  */
 
-import type { Diagnostic } from '@openquest/core';
+import type { Diagnostic, QuestDocument } from '@openquest/core';
 import { parseAndValidate } from '@openquest/core';
-import { HELP_TEXT, parseCommand, type Environment } from './args.js';
+import { generate } from '@openquest/generators';
+import { HELP_TEXT, parseCommand, type Environment, type GenerateCommand } from './args.js';
+import { renderGenerated } from './report-generate.js';
+import { writeEmittedFiles } from './write.js';
 import { readDocument, type FileReadFailure } from './read.js';
 import { renderJson } from './report-json.js';
 import { renderText } from './report-text.js';
@@ -23,6 +26,8 @@ import {
 export interface FileOutcome {
   readonly file: string;
   readonly diagnostics: readonly Diagnostic[];
+  /** The validated document, or null when it is invalid. */
+  readonly document: QuestDocument | null;
 }
 
 export interface RunSummary {
@@ -92,11 +97,39 @@ async function execute(options: RunOptions): Promise<RunResult> {
     };
   }
 
+  if (command.kind === 'generate') return executeGenerate(command);
+
   const summary = await validateAll(command.files);
   const rendered =
     command.format === 'json' ? `${renderJson(summary)}\n` : `${renderText(summary, command.color)}\n`;
 
   return { stdout: rendered, stderr: '', exitCode: exitCodeFor(summary) };
+}
+
+/**
+ * Validate, then generate, then write — and nothing is written unless the
+ * document is valid. An invalid document is reported exactly as `validate`
+ * reports it, with the same exit code, because it is the same fact.
+ */
+async function executeGenerate(command: GenerateCommand): Promise<RunResult> {
+  const summary = await validateAll([command.file]);
+  const outcome = summary.outcomes[0];
+  if (outcome === undefined || outcome.document === null) {
+    return { stdout: `${renderText(summary, command.color)}\n`, stderr: '', exitCode: exitCodeFor(summary) };
+  }
+
+  const files = generate(command.target, outcome.document, { namespace: command.namespace });
+  const written = await writeEmittedFiles(command.outDir, files);
+  const report = renderGenerated(command, written.writes);
+
+  if (!written.ok) {
+    return {
+      stdout: report,
+      stderr: `openquest: cannot write ${written.path} in ${command.outDir} — ${written.reason}\n`,
+      exitCode: EXIT_USAGE,
+    };
+  }
+  return { stdout: report, stderr: '', exitCode: EXIT_OK };
 }
 
 /**
@@ -117,7 +150,7 @@ async function validateAll(files: readonly string[]): Promise<RunSummary> {
     }
 
     const result = parseAndValidate(outcome.read.text, { file: outcome.read.file });
-    outcomes.push({ file: outcome.read.file, diagnostics: result.diagnostics });
+    outcomes.push({ file: outcome.read.file, diagnostics: result.diagnostics, document: result.document });
   }
 
   const invalid = outcomes.filter((outcome) => outcome.diagnostics.length > 0).length;

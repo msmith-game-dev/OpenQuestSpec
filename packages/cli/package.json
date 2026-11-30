@@ -1,7 +1,7 @@
 {
   "name": "@openquest/cli",
-  "version": "0.1.0-draft.0",
-  "description": "Command-line validator for OpenQuestSpec quest documents.",
+  "version": "0.2.0-draft.0",
+  "description": "Command-line validator and code generator for OpenQuestSpec quest documents.",
   "license": "Apache-2.0",
   "author": "Arctic Flame Games Ltd",
   "type": "module",
@@ -10,6 +10,8 @@
     "quest",
     "cli",
     "validator",
+    "codegen",
+    "unity",
     "gamedev"
   ],
   "repository": {
@@ -35,7 +37,8 @@
     "build": "tsc -b"
   },
   "dependencies": {
-    "@openquest/core": "workspace:*"
+    "@openquest/core": "workspace:*",
+    "@openquest/generators": "workspace:*"
   },
   "publishConfig": {
     "access": "public"

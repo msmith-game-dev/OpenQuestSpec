@@ -1,0 +1,44 @@
+{
+  "name": "@openquest/generators",
+  "version": "0.1.0-draft.0",
+  "description": "Code generators for OpenQuestSpec quest documents. First target: self-contained Unity C#.",
+  "license": "Apache-2.0",
+  "author": "Arctic Flame Games Ltd",
+  "type": "module",
+  "keywords": [
+    "openquest",
+    "quest",
+    "codegen",
+    "unity",
+    "gamedev"
+  ],
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/msmith-game-dev/OpenQuestSpec.git",
+    "directory": "packages/generators"
+  },
+  "main": "./dist/index.js",
+  "types": "./dist/index.d.ts",
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.ts",
+      "default": "./dist/index.js"
+    }
+  },
+  "files": [
+    "dist",
+    "templates",
+    "LICENSE",
+    "NOTICE"
+  ],
+  "scripts": {
+    "build": "tsc -b"
+  },
+  "dependencies": {
+    "@openquest/core": "workspace:*",
+    "handlebars": "^4.7.8"
+  },
+  "publishConfig": {
+    "access": "public"
+  }
+}

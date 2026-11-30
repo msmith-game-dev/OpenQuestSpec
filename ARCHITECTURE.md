@@ -1,20 +1,21 @@
 # Architecture
 
-> Last updated: 2026-08-25
+> Last updated: 2026-11-30
 
 ## Build status
 
-Three of the four packages exist. **Sections describing the fourth are design intent, and say so
-inline** — read the marker, not the confidence of the prose.
+All four packages exist. A few sections still describe things that are not built — engine tests,
+a CI compile job, the frame budget — and **say so inline**: read the marker, not the confidence of
+the prose.
 
 | Package | Status | What is there |
 |---|---|---|
 | `packages/schema` | **Shipped** 2026-08-23 | Normative JSON Schema 2020-12, `SPECIFICATION.md`, 19-case conformance corpus |
 | `packages/core` | **Shipped** 2026-08-25 | Parse, validate, normalize. Pure. 131 tests |
-| `packages/generators` | **Not built** | Design intent only. Bound by ADR-0003, ADR-0008 |
-| `packages/cli` | **Shipped** 2026-08-25 | `openquest validate`. Text and JSON output, exit codes |
+| `packages/generators` | **Shipped** 2026-11-30 | Unity target: self-contained C# (ADR-0003, ADR-0005, ADR-0008). Golden files, opt-in compile-and-run tests |
+| `packages/cli` | **Shipped** 2026-08-25 | `openquest validate` (text and JSON output, exit codes); `openquest generate` since 2026-11-30 |
 
-Rules for the unbuilt package are **binding when the code is written**, not optional. They were decided
+Rules marked as not built are **binding when the code is written**, not optional. They were decided
 in accepted records, and a milestone that contradicts one needs a superseding ADR rather than a
 convenient reinterpretation.
 
@@ -66,6 +67,7 @@ umbrella publish something false until it is updated too.
 | Schema validation | Ajv, JSON Schema 2020-12 | 8.20 |
 | JSON parsing (positions) | `json-source-map` — maps JSON Pointers to line/column | 0.6.1 |
 | Test framework | Vitest | 2.1.9 |
+| Templating | Handlebars — `strict` and `noEscape`, one isolated environment per target (ADR-0003) | 4.7 |
 | CLI argument parsing | `node:util.parseArgs` — no dependency | built in |
 | Build | `tsc` project references | 5.9.3 |
 
@@ -74,7 +76,6 @@ here because an accepted ADR binds them, not as a wish list:
 
 | Concern | Choice | Bound by |
 |---|---|---|
-| Templating | Handlebars | ADR-0003 |
 | Release | changesets | — convention, not yet an ADR |
 
 > **Node version:** `engines` requires `>=22` and CI runs 22. Local development has been on 20.12,
@@ -127,11 +128,12 @@ packages/
                 QuestDocument view model, or into a list of Diagnostics.
                 PURE: no filesystem, no process, no console, no network.
 
-  generators/   NOT BUILT — design intent.
-                All engine generators, sharing one package and one version
-                (ADR-0005). Handlebars templates plus the TypeScript helpers
-                registered for them. Takes a QuestDocument, returns an array of
-                { path, contents }. Writes nothing to disk.
+  generators/   All engine generators, sharing one package and one version
+                (ADR-0005). templates/<engine>/*.hbs plus src/<engine>/ -- the
+                typed view model that feeds them. Takes a QuestDocument, returns
+                an array of { path, contents }. Writes nothing to disk.
+                golden/ holds committed output for the corpus; test/dotnet/ the
+                C# harness that compiles and runs emitted Unity code.
                 Keep each engine in its own directory here: the accepted cost of
                 this layout is that every engine ships on one version, and a
                 future split should be a move, not a refactor.
@@ -196,8 +198,6 @@ explicitly allowed; a check that rejected it would be wrong.
   Algorithms in `core` are bounded by heap, not by call stack.
 
 ### `generators`
-
-> **NOT BUILT.** Design intent, binding when the code is written.
 
 - **Allowed:** Reading the normalized view model, registering Handlebars helpers, rendering
   templates, returning `EmittedFile[]`.
@@ -450,10 +450,11 @@ reproducible from what is committed.
 
 ### Golden-file tests
 
-> **NOT BUILT.** No generator exists, so there is nothing to hold a golden file of.
-
-- Generator output for each example document is committed under `examples/`.
-- CI regenerates and asserts a zero diff. A deliberate change to templates is accompanied by the
+- Generator output for each example document is committed under `examples/generated/<engine>/`, and
+  for every valid corpus case under `packages/generators/golden/<engine>/corpus/` — the corpus is a
+  published spec artifact, so generated files do not go into it.
+- `pnpm test` regenerates and asserts a zero diff, including a file appearing or disappearing.
+  `OPENQUEST_UPDATE_GOLDEN=1 pnpm test` rewrites them after a deliberate change. A deliberate change to templates is accompanied by the
   regenerated files in the same commit, which makes every output change visible in review.
 - **This is load-bearing, not a nicety (ADR-0008).** Because emitted output is self-contained, the
   generated state machine is real logic that no other test inspects. Without golden files, a change
@@ -461,9 +462,8 @@ reproducible from what is committed.
 
 ### Determinism test
 
-> **NOT BUILT** for generated output. The ordering half of determinism *is* tested today —
-> `normalize.test.ts` asserts two documents differing only in key order produce identical view
-> models (BR-008).
+`packages/generators/src/unity/golden.test.ts`. It also asserts that reversing every key in a
+document, including inside `params` and `x-` values, changes nothing (BR-008).
 
 - Generate the same document twice in one process and once in a fresh process; assert all three
   outputs are byte-identical.
@@ -471,17 +471,22 @@ reproducible from what is committed.
 
 ### Compile tests
 
-> **NOT BUILT.** Requires emitted C# to exist.
+> **Built locally, NOT in CI.** `OPENQUEST_DOTNET=<path to a .NET 6+ dotnet> pnpm test` compiles the
+> emitted C# for the example and every valid corpus case at **C# 9** with warnings as errors, then
+> **runs** `packages/generators/test/dotnet/Harness.cs` against the riverwood output — the state
+> machine, events and save round trip. Skipped when the variable is unset; no CI job sets it yet.
+> Emitted Unity code references no `UnityEngine`, so no editor is needed. Compiling inside a real
+> Unity editor is a manual step, recorded per milestone.
 
-- Generated C# must actually compile. CI compiles the Unity golden files against the Unity
-  reference assemblies for the minimum supported editor version.
+- Generated C# must actually compile.
 - A codegen project without a compile test is asserting that strings look right, which is not the
   same claim as the code being valid. Also load-bearing under ADR-0008, and doubly so given the
   toolchain is written in a language that cannot compile its own output (ADR-0001).
 
 ### Engine tests
 
-> **NOT BUILT.** Requires a Unity generator.
+> **NOT BUILT.** The dotnet harness above covers state transitions and save round trips outside an
+> engine; nothing runs emitted code in Unity play mode yet.
 
 - Unity playmode tests over emitted quest code, verifying state transitions and save round-trips.
 - Introduced with the first Unity generator milestone. Run on demand and on release, not on every
@@ -501,7 +506,7 @@ deliberate: the great majority of what can go wrong here is catchable without la
 |---|---|
 | `corpus` | The published schema behaves under Ajv |
 | `cross-validator` | It behaves the same under `check-jsonschema` — a different implementation, in a different language |
-| `core` | Types, `core` purity, and all 131 tests including specification-conformance |
+| `core` | Types, `core` purity, and every test in every package — specification-conformance, golden files, CLI. Not the opt-in dotnet compile test |
 | `dco` | Every commit in a pull request is signed off (ADR-0014). **Pull requests only, so it has never executed** — all work so far has gone straight to `main` |
 
 ### Running tests
@@ -548,9 +553,8 @@ review the emitted diff deliberately.
 
 ## Adding a new engine target — checklist
 
-> **NOT DOABLE YET.** `packages/generators` does not exist; the first engine target creates it.
-
-1. Create `packages/generators/src/<engine>/` with its templates.
+1. Create `packages/generators/src/<engine>/` (view model, naming, literal formatting) and
+   `packages/generators/templates/<engine>/`.
 2. Register the target in the generator index so `--target <engine>` resolves.
 3. Add golden output for every document in `examples/`.
 4. Add a compile test for the emitted language, or state explicitly in the PR that the target ships
@@ -596,9 +600,9 @@ silent edit to a rule whose reasoning is recorded elsewhere.
 
 ## Emitted code
 
-> **NOT BUILT.** No generator exists, so nothing described in this section has ever been emitted.
-> These rules are binding on the first generator milestone, not optional guidance — several are
-> fixed by accepted records (ADR-0003, ADR-0008, ADR-0010, ADR-0012).
+> Emitted by the Unity target since 2026-11-30. Several rules here are fixed by accepted records
+> (ADR-0003, ADR-0008, ADR-0010, ADR-0012). The Unity target's own conventions — what it emits and
+> the quest semantics it implements — are in `packages/generators/README.md`.
 
 Rules governing the code the generator produces. They constrain what templates may emit and what a
 consumer can rely on. None of this applies to the toolchain itself — see *Determinism* for the rules
@@ -612,9 +616,9 @@ tests under *Testing strategy* are load-bearing rather than advisory.
 
 ### Targets
 
-- **First target:** Unity. Minimum supported editor version — **TBD, decided when the Unity
-  generator milestone is defined.** It determines the C# language level templates may emit, so it is
-  a generation-time constraint, not merely a support statement.
+- **First target:** Unity. Minimum supported editor version **2021.2** — the first on C# 9, which is
+  the language level templates may emit and the compile test pins. Emitted code uses no Unity API at
+  all. Verified inside an editor on Unity 7000.0.0a10 only; 2021.2 is a language-level claim.
 - **Later targets:** Godot, Unreal. No commitment on ordering.
 - **Frame budget:** quest evaluation must fit within **TBD ms** of a 16.6 ms frame at 60 fps, on
   **TBD** minimum-spec hardware. Both are required before any performance claim can be made — a
@@ -632,14 +636,17 @@ tests under *Testing strategy* are load-bearing rather than advisory.
   produces the same result. Objective ordering is sorted by id, never by document encounter order.
 - **No random draws.** If a spec feature ever requires randomness it takes a seed from the host.
   There is no generator-side random source at all.
-- **No allocation in the per-evaluation path**, and no synchronous I/O. Emitted code runs inside
+- **No allocation in the per-evaluation path** (starting a quest, completing an objective, reading a
+  status), and no synchronous I/O. Capturing and restoring a save allocate; they are not per-frame. Emitted code runs inside
   someone else's frame; it must not be the reason theirs is slow.
 - **Multiplayer authority is out of scope for the spec.** Quest state is host-authoritative by
   construction; the spec describes what a quest *is*, not how it replicates.
 
 ### Output conventions
 
-- Output goes to a single consumer-specified directory, defaulting to `Assets/Quests/`.
+- Output goes to a single consumer-specified directory (`--out`, required — the CLI does not guess
+  a default). Files whose contents are unchanged are not rewritten, so the engine does not reimport
+  them.
 - Every emitted file carries a header marking it generated, naming the spec version and generator
   version, and stating that edits will be overwritten.
 - The generator never writes outside its output directory and never deletes files it did not emit.
@@ -650,7 +657,10 @@ tests under *Testing strategy* are load-bearing rather than advisory.
 
 Emitted save code is versioned from the first commit that writes it. Because output is
 self-contained, the save version is derived deterministically from the spec version and the
-generator's major version, and is embedded in emitted save data.
+generator's breaking version — the major from 1.0, `0.minor` before it — and is embedded in emitted
+save data (Unity today: `openquest-unity/0.1-draft/0.1`). A save in any other format is refused,
+never guessed at. Saves hold facts — which quests started, which objectives completed — never
+derived statuses, so content edits between saving and loading are absorbed rather than migrated.
 
 A migration path is required for any change to the emitted save structure. Shipped saves cannot be
 un-broken, and under self-contained output a consumer cannot receive a fix except by regenerating —

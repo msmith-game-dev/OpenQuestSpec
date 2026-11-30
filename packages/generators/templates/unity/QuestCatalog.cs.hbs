@@ -1,0 +1,45 @@
+{{> header}}
+using System.Collections.Generic;
+using System.Collections.ObjectModel;
+
+namespace {{namespace}}
+{
+    /// <summary>
+{{#each catalog.summaryLines}}
+    ///{{{this}}}
+{{/each}}
+    /// </summary>
+    public static class QuestCatalog
+    {
+        /// <summary>The OpenQuestSpec version of the source document.</summary>
+        public const string SpecVersion = {{{catalog.specVersionLiteral}}};
+
+        /// <summary>The @openquest/generators version that wrote this code.</summary>
+        public const string GeneratorVersion = {{{catalog.generatorVersionLiteral}}};
+
+        /// <summary>The document's <c>info.title</c>.</summary>
+        public const string DocumentTitle = {{{catalog.titleLiteral}}};
+
+        /// <summary>The document's <c>info.version</c> (the content's version, not the specification's), or null.</summary>
+        public const string DocumentVersion = {{{catalog.versionLiteral}}};
+
+        /// <summary>The document's <c>info.description</c>, or null.</summary>
+        public const string DocumentDescription = {{{catalog.descriptionLiteral}}};
+
+        /// <summary>Document-level <c>x-</c> extensions, sorted by key. Never interpreted here.</summary>
+        public static readonly IReadOnlyList<QuestExtension> Extensions = new ReadOnlyCollection<QuestExtension>(new QuestExtension[]
+        {
+{{#each catalog.extensions}}
+            {{> extension}}
+{{/each}}
+        });
+
+        /// <summary>Every quest in the document, sorted by id.</summary>
+        public static readonly IReadOnlyList<QuestData> All = new ReadOnlyCollection<QuestData>(new QuestData[]
+        {
+{{#each catalog.quests}}
+            {{className}}.Data,
+{{/each}}
+        });
+    }
+}

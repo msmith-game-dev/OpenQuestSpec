@@ -26,6 +26,12 @@
 - Godot generator
 - Unreal generator
 - Out-of-process plugin protocol so any language can write a generator
+- CI job that sets OPENQUEST_DOTNET so emitted C# is compiled and run on every PR, not only locally
+- Optional objectives — a quest completes when every objective completes, so "optional in practice" cannot be expressed (Arcanus, riverwood ledger)
+- generate: a manifest of emitted files so a rerun can remove files for quests that no longer exist
+- generate several documents into one catalogue, once identity across documents is defined
+- Unity: an optional .asmdef for the output folder
+- Unity play-mode engine tests over emitted code (ARCHITECTURE.md, Engine tests)
 
 ## Promoted
 

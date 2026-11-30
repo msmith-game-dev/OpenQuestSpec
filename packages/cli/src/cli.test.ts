@@ -8,7 +8,7 @@
  */
 
 import { spawnSync } from 'node:child_process';
-import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdtempSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -122,10 +122,10 @@ describe('exit codes distinguish a bad document from a bad request', () => {
   });
 
   it('exits 2 for an unknown command', () => {
-    const result = openquest(['generate', 'examples/riverwood.json']);
+    const result = openquest(['transmogrify', 'examples/riverwood.json']);
 
     expect(result.code).toBe(2);
-    expect(result.stderr).toContain('generate');
+    expect(result.stderr).toContain('transmogrify');
   });
 
   it('exits 2 for validate with no files', () => {
@@ -313,5 +313,94 @@ describe('the JSON contract distinguishes the two ways a file can fail', () => {
       unreadable: 1,
       diagnostics: 0,
     });
+  });
+});
+
+describe('generate', () => {
+  const outDir = (name: string): string => join(scratch, name);
+
+  it('validates, then writes the target files and exits 0', () => {
+    const out = outDir('gen-ok');
+    const result = openquest(['generate', 'unity', 'examples/riverwood.json', '--out', out]);
+
+    expect(result.code).toBe(0);
+    expect(result.stderr).toBe('');
+    expect(result.stdout).toContain('wrote     Quests/BanditCampQuest.cs');
+    expect(result.stdout).toContain('6 files generated for unity');
+    expect(existsSync(join(out, 'QuestLog.cs'))).toBe(true);
+    expect(readFileSync(join(out, 'Quests/BanditCampQuest.cs'), 'utf8')).toContain('namespace OpenQuest.Generated');
+  });
+
+  it('leaves files whose contents are unchanged untouched, so engines do not reimport them', () => {
+    const out = outDir('gen-twice');
+    openquest(['generate', 'unity', 'examples/riverwood.json', '--out', out]);
+    const before = statSync(join(out, 'QuestLog.cs')).mtimeMs;
+
+    const second = openquest(['generate', 'unity', 'examples/riverwood.json', '--out', out]);
+
+    expect(second.code).toBe(0);
+    expect(second.stdout).toContain('(0 written, 6 unchanged)');
+    expect(statSync(join(out, 'QuestLog.cs')).mtimeMs).toBe(before);
+  });
+
+  it('honours --namespace', () => {
+    const out = outDir('gen-ns');
+    const result = openquest(['generate', 'unity', 'examples/riverwood.json', '--out', out, '--namespace', 'Arcanus.Quests']);
+
+    expect(result.code).toBe(0);
+    expect(readFileSync(join(out, 'QuestCatalog.cs'), 'utf8')).toContain('namespace Arcanus.Quests');
+  });
+
+  it('reports an invalid document as validate does, exits 1, and writes nothing', () => {
+    const out = outDir('gen-invalid');
+    const result = openquest(['generate', 'unity', `${CORPUS}/invalid/requires-dangling.json`, '--out', out]);
+
+    expect(result.code).toBe(1);
+    expect(result.stdout).toContain('OQS0007');
+    expect(result.stdout).toContain('[semantic]');
+    expect(existsSync(out)).toBe(false);
+  });
+
+  it('exits 2 for a document that does not exist, and writes nothing', () => {
+    const out = outDir('gen-missing');
+    const result = openquest(['generate', 'unity', join(scratch, 'absent.json'), '--out', out]);
+
+    expect(result.code).toBe(2);
+    expect(result.stdout).toContain('no such file');
+    expect(existsSync(out)).toBe(false);
+  });
+
+  it('exits 2 when the output directory cannot be written', () => {
+    const blocker = join(scratch, 'gen-blocked');
+    writeFileSync(blocker, 'a file where a directory should be', 'utf8');
+
+    const result = openquest(['generate', 'unity', 'examples/riverwood.json', '--out', blocker]);
+
+    expect(result.code).toBe(2);
+    expect(result.stderr).toContain('cannot write');
+  });
+
+  it.each([
+    [['generate'], 'needs a target'],
+    [['generate', 'godot', 'examples/riverwood.json', '--out', 'x'], "Unknown target 'godot'"],
+    [['generate', 'unity', '--out', 'x'], 'needs a quest document'],
+    [['generate', 'unity', 'examples/riverwood.json'], 'needs --out'],
+    [['generate', 'unity', 'examples/riverwood.json', 'examples/riverwood.json', '--out', 'x'], 'exactly one'],
+    [['generate', 'unity', 'examples/riverwood.json', '--out', 'x', '--namespace', 'class'], 'not a valid C# namespace'],
+    [['generate', 'unity', 'examples/riverwood.json', '--out', 'x', '--format', 'json'], '--format applies to validate'],
+    [['validate', 'examples/riverwood.json', '--out', 'x'], 'apply to generate'],
+  ])('exits 2 for %j', (args, message) => {
+    const result = openquest(args);
+
+    expect(result.code).toBe(2);
+    expect(result.stderr).toContain(message);
+    expect(existsSync(join(REPO_ROOT, 'x'))).toBe(false);
+  });
+
+  it('is documented in --help', () => {
+    const result = openquest(['--help']);
+
+    expect(result.stdout).toContain('openquest generate <target> <file> --out <dir>');
+    expect(result.stdout).toContain('unity');
   });
 });

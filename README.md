@@ -1,7 +1,7 @@
 # OpenQuestSpec
 
-A specification for describing game quests — and, in time, a code generator that turns a quest
-document into engine-specific source. Unity first, other engines after.
+A specification for describing game quests — and a code generator that turns a quest document into
+engine-specific source. Unity first, other engines after.
 
 The model is OpenAPI: a versioned format with a **normative JSON Schema**, so anyone can validate a
 quest document in any language without installing this project's tooling.
@@ -22,16 +22,20 @@ define it.
 
 ## What exists today
 
-The specification and its conformance corpus. **There is no toolchain yet** — no CLI, no validator,
-no generator. Those come in later milestones.
+The specification, its conformance corpus, a specification-conformant validator, and a Unity code
+generator — all driven from one command.
 
 ```
 packages/schema/
   openquest-0.1-draft.schema.json   the normative artifact
   SPECIFICATION.md                  the prose, including the schema/semantic boundary
   corpus/                           conformance corpus — part of the spec, not a test fixture
+packages/core/                      parse, validate, normalize — pure
+packages/generators/                document -> engine code (Unity today)
+packages/cli/                       `openquest validate`, `openquest generate`
 examples/
   riverwood.json                    a complete, valid document
+  generated/unity/riverwood/        what the Unity generator makes of it, committed
 docs/adr/                           why the architecture is the way it is
 ```
 
@@ -105,6 +109,20 @@ in [SPECIFICATION.md](packages/schema/SPECIFICATION.md#the-boundary-schema-valid
 > The CLI is **not published to npm yet** — run it from a clone with
 > `node packages/cli/dist/bin.js`. Publishing is its own milestone.
 
+## Generating code
+
+```bash
+openquest generate unity quests/riverwood.json --out Assets/Quests/Generated --namespace MyGame.Quests
+```
+
+The document is validated first, and **nothing is written unless it is valid**. Unity output is
+self-contained C# — quest data, typed id constants, a quest state machine and versioned save handling
+— with no runtime package and no `UnityEngine` reference (ADR-0008). Unchanged files are not
+rewritten, so the editor does not reimport them. See
+[packages/generators/README.md](packages/generators/README.md) for what is emitted and the quest
+rules it implements, and [examples/generated/unity/riverwood](examples/generated/unity/riverwood) for
+real output.
+
 ## Building an implementation
 
 Conformance is self-certified against the corpus at `packages/schema/corpus/` — no application, no
@@ -129,8 +147,10 @@ Requires Node 22+ and pnpm 9.
 
 ```bash
 pnpm install
+pnpm run check         # everything CI runs
 pnpm run corpus:meta   # schema is a valid 2020-12 schema and compiles
 pnpm run corpus        # every corpus case behaves as recorded
+OPENQUEST_DOTNET=/path/to/dotnet pnpm test   # also compile and run the emitted C#
 ```
 
 ## Licence
