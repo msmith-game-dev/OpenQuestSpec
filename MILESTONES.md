@@ -3,8 +3,40 @@
 <!--
 Three milestones are archived in milestones-archived.md: the v0.1-draft schema
 (2026-08-23), @openquest/core (2026-08-25), and @openquest/cli (2026-08-25).
-The one below is completed and not yet archived.
+The completed generators milestone below is not yet archived.
 -->
+
+---
+
+### Adopt cross-specification references [NOT STARTED — blocked]
+
+> Let a quest document point at another specification's entities (an item to collect, a quest a
+> dialogue line starts) and let the toolchain check those references across documents — per
+> OpenGameSpec's family record on cross-specification references.
+
+**Blocked on** OpenGameSpec
+[ADR-0004](https://github.com/msmith-game-dev/OpenGameSpec/blob/main/docs/adr/0004-cross-specification-references.md),
+which is **Proposed**, not accepted. Recorded here so the work is visible from this repository; do not
+start it before acceptance. Driven by Arcanus Legends, whose quest document already holds item,
+enemy, spell-module and place ids as opaque `params` strings.
+
+What adoption would mean here, if the record is accepted as written — every item is a decision for
+this repository's own ADRs and corpus, not something the family record settles:
+
+- **Nothing in `0.1-draft` changes meaning.** Unqualified strings in `params` stay opaque. A
+  qualified string (`item:spellbook`) becomes a reference; whether that needs a new draft version or
+  is a value convention inside `params` is this repository's call (ADR-0006, ADR-0012).
+- **Kinds.** OpenQuestSpec defines `quest` and `quest-objective` (`quest-id/objective-id`, using the
+  delimiter the id pattern already reserves).
+- **Exports declaration** in `packages/schema`, zero dependencies, saying where each kind's ids live.
+- **A third validation layer** in `core` (pure — takes documents as values): resolve references
+  across a catalogue; dangling = error, missing kind = unchecked. `cli` reports the unchecked count
+  and offers a closed mode that turns it into a failure. Corpus cases for each row of the record's
+  behaviour table, announced as corpus changes (ADR-0013).
+- **Identity across documents** — the record defines it (unique per kind across the catalogue),
+  which unblocks the backlog idea *generate several documents into one catalogue*.
+- **Unity generator:** a qualified param is emitted as a reference (kind + id strings), never as a
+  symbol from another generator's output (ADR-0008).
 
 ---
 
