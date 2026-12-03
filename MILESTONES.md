@@ -8,19 +8,19 @@ The completed generators milestone below is not yet archived.
 
 ---
 
-### Adopt cross-specification references [NOT STARTED — blocked]
+### Adopt cross-specification references [NOT STARTED]
 
 > Let a quest document point at another specification's entities (an item to collect, a quest a
 > dialogue line starts) and let the toolchain check those references across documents — per
 > OpenGameSpec's family record on cross-specification references.
 
-**Blocked on** OpenGameSpec
-[ADR-0004](https://github.com/msmith-game-dev/OpenGameSpec/blob/main/docs/adr/0004-cross-specification-references.md),
-which is **Proposed**, not accepted. Recorded here so the work is visible from this repository; do not
-start it before acceptance. Driven by Arcanus Legends, whose quest document already holds item,
+**Unblocked 2026-12-03:** OpenGameSpec
+[ADR-0004](https://github.com/msmith-game-dev/OpenGameSpec/blob/main/docs/adr/0004-cross-specification-references.md)
+was **accepted**, and the family registry allocates `quest` and `quest-objective` to this
+specification. This milestone is the family's tracking item for OpenQuestSpec's adoption. Driven by Arcanus Legends, whose quest document already holds item,
 enemy, spell-module and place ids as opaque `params` strings.
 
-What adoption would mean here, if the record is accepted as written — every item is a decision for
+What adoption means here — every item is a decision for
 this repository's own ADRs and corpus, not something the family record settles:
 
 - **Nothing in `0.1-draft` changes meaning.** Unqualified strings in `params` stay opaque. A
